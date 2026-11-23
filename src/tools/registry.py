@@ -2,10 +2,10 @@
 from collections.abc import Callable
 
 from src.tools.calculator import calculate
+from src.tools.currency_converter import convert_currency
 from src.tools.date_time import get_current_datetime
 from src.tools.file_search import search_files
 from src.tools.app_launcher import open_application
-from src.tools.currency_converter import convert_currency
 
 
 AVAILABLE_TOOLS: dict[str, Callable] = {
@@ -16,26 +16,63 @@ AVAILABLE_TOOLS: dict[str, Callable] = {
     "convert_currency": convert_currency,
 }
 
+APPROVAL_REQUIRED = {"open_application"}
+
 
 def get_tool_definitions() -> list[Callable]:
-    """Return approved functions available to Ollama."""
+    """Return the tools available to Ollama."""
     return list(AVAILABLE_TOOLS.values())
 
 
-def execute_tool(name: str, arguments: dict) -> str:
-    """Execute an approved tool."""
+def execute_tool(
+    name: str,
+    arguments: dict,
+    request_approval: Callable[[str], bool] | None = None,
+) -> str:
+    """Execute an approved tool with validated arguments."""
 
     tool = AVAILABLE_TOOLS.get(name)
 
     if tool is None:
-        return f"Unknown tool: {name}"
+        return f"Tool error: Unknown tool '{name}'."
 
     if not isinstance(arguments, dict):
-        return "Tool error: arguments must be a dictionary."
+        return "Tool error: Arguments must be a dictionary."
+
+    if name in APPROVAL_REQUIRED:
+        app_name = str(
+            arguments.get("app_name")
+            or arguments.get("application_name")
+            or arguments.get("name")
+            or "the requested application"
+        )
+
+        if request_approval is None:
+            return (
+                "Action cancelled: User approval is required "
+                "before launching an application."
+            )
+
+        try:
+            approved = request_approval(
+                f"NEXA wants to open {app_name}.\n\n"
+                "Do you want to allow this action?"
+            )
+        except Exception as error:
+            return (
+                "Action cancelled: Approval could not be obtained. "
+                f"Details: {error}"
+            )
+
+        if not approved:
+            return "Action cancelled by the user."
 
     try:
         result = tool(**arguments)
         return str(result)
 
-    except (ValueError, TypeError) as error:
-        return f"Tool error: {error}"
+    except Exception as error:
+        return (
+            f"Tool error in '{name}': "
+            f"{type(error).__name__}: {error}"
+        )
