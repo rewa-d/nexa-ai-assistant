@@ -44,6 +44,12 @@ Tool rules:
   successful tool result.
 - Explain errors clearly and briefly.
 - Do not invent exchange rates.
+- A cancelled action applies only to that specific request.
+- If the user explicitly requests the same action again,
+  treat it as a new request.
+- Call the appropriate tool again for a renewed request.
+- Never assume that a previous cancellation applies
+  to future requests.
 """
 
 

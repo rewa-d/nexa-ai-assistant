@@ -1,5 +1,6 @@
 
 import sys
+import threading
 
 from PySide6.QtCore import Qt, QThread, Signal, QTimer
 from PySide6.QtGui import QFont
@@ -25,12 +26,21 @@ from src.llm import (
 from src.tools.registry import AVAILABLE_TOOLS
 
 
+class ApprovalRequest:
+    """Share an approval decision between GUI and worker."""
+
+    def __init__(self):
+        self.event = threading.Event()
+        self.approved = False
+
+
 class AssistantWorker(QThread):
-    """Run Ollama without freezing the desktop interface."""
+    """Run the assistant without blocking the interface."""
 
     response_ready = Signal(str)
     error_occurred = Signal(str)
     tool_executed = Signal(str, str)
+    approval_requested = Signal(str, object)
 
     def __init__(self, prompt: str):
         super().__init__()
@@ -41,14 +51,32 @@ class AssistantWorker(QThread):
             response = generate_response(
                 self.prompt,
                 on_tool_call=self.report_tool,
+                request_approval=self.request_permission,
             )
+
             self.response_ready.emit(response)
 
         except Exception as error:
-            self.error_occurred.emit(str(error))
+            self.error_occurred.emit(
+                f"{type(error).__name__}: {error}"
+            )
 
     def report_tool(self, name: str, result: str):
         self.tool_executed.emit(name, result)
+
+    def request_permission(self, description: str) -> bool:
+        request = ApprovalRequest()
+
+        self.approval_requested.emit(
+            description,
+            request,
+        )
+
+        # This wait happens in the worker thread,
+        # never in the GUI thread.
+        request.event.wait()
+
+        return request.approved
 
 
 class NexaWindow(QMainWindow):
@@ -196,7 +224,7 @@ class NexaWindow(QMainWindow):
         header.addLayout(title_area)
         header.addStretch()
 
-        self.status = QLabel("Online")
+        self.status = QLabel("Ready")
         self.status.setStyleSheet(
             "color: #8fd9b6; font-weight: bold;"
         )
@@ -223,8 +251,9 @@ class NexaWindow(QMainWindow):
         self.dashboard_row = QHBoxLayout()
         self.dashboard_row.setSpacing(12)
 
-        # SYSTEM PANEL
+        # LEFT PANEL: SYSTEM
         self.system_panel = self.create_panel()
+
         system_layout = QVBoxLayout(self.system_panel)
         system_layout.setContentsMargins(
             16, 18, 16, 18
@@ -261,8 +290,9 @@ class NexaWindow(QMainWindow):
         self.system_panel.setFixedWidth(215)
         self.dashboard_row.addWidget(self.system_panel)
 
-        # CONVERSATION PANEL
+        # CENTRE PANEL: CHAT
         self.chat_panel = self.create_panel()
+
         chat_panel_layout = QVBoxLayout(self.chat_panel)
         chat_panel_layout.setContentsMargins(
             14, 16, 14, 14
@@ -292,19 +322,26 @@ class NexaWindow(QMainWindow):
         self.input.setPlaceholderText(
             "Ask NEXA anything..."
         )
-        self.input.returnPressed.connect(self.send_message)
+        self.input.returnPressed.connect(
+            self.send_message
+        )
         input_row.addWidget(self.input)
 
         self.send_button = QPushButton("Send")
-        self.send_button.clicked.connect(self.send_message)
+        self.send_button.clicked.connect(
+            self.send_message
+        )
         input_row.addWidget(self.send_button)
 
         chat_panel_layout.addLayout(input_row)
 
-        self.dashboard_row.addWidget(self.chat_panel, 1)
+        self.dashboard_row.addWidget(
+            self.chat_panel, 1
+        )
 
-        # TOOL ACTIVITY PANEL
+        # RIGHT PANEL: TOOL ACTIVITY
         self.activity_panel = self.create_panel()
+
         activity_layout = QVBoxLayout(self.activity_panel)
         activity_layout.setContentsMargins(
             16, 18, 16, 18
@@ -331,7 +368,9 @@ class NexaWindow(QMainWindow):
         activity_layout.addWidget(self.activity_scroll)
 
         self.activity_panel.setFixedWidth(240)
-        self.dashboard_row.addWidget(self.activity_panel)
+        self.dashboard_row.addWidget(
+            self.activity_panel
+        )
 
         self.main_layout.addLayout(
             self.dashboard_row, 1
@@ -339,9 +378,12 @@ class NexaWindow(QMainWindow):
 
     def add_message(self, sender: str, content: str):
         label = QLabel(f"{sender}\n{content}")
+
         label.setObjectName("message")
         label.setWordWrap(True)
-        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setTextFormat(
+            Qt.TextFormat.PlainText
+        )
         label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
@@ -368,7 +410,9 @@ class NexaWindow(QMainWindow):
 
         item = QLabel(f"{name}\n{result}")
         item.setWordWrap(True)
-        item.setTextFormat(Qt.TextFormat.PlainText)
+        item.setTextFormat(
+            Qt.TextFormat.PlainText
+        )
         item.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
@@ -398,6 +442,12 @@ class NexaWindow(QMainWindow):
         scrollbar = self.activity_scroll.verticalScrollBar()
         scrollbar.setValue(scrollbar.maximum())
 
+    def set_status(self, text: str, color: str):
+        self.status.setText(text)
+        self.status.setStyleSheet(
+            f"color: {color}; font-weight: bold;"
+        )
+
     def send_message(self):
         prompt = self.input.text().strip()
 
@@ -411,10 +461,7 @@ class NexaWindow(QMainWindow):
         self.send_button.setEnabled(False)
         self.clear_button.setEnabled(False)
 
-        self.status.setText("Thinking...")
-        self.status.setStyleSheet(
-            "color: #e5c58d;"
-        )
+        self.set_status("Thinking...", "#e5c58d")
 
         self.worker = AssistantWorker(prompt)
 
@@ -427,11 +474,66 @@ class NexaWindow(QMainWindow):
         self.worker.tool_executed.connect(
             self.add_tool_event
         )
+        self.worker.approval_requested.connect(
+            self.handle_approval_request
+        )
         self.worker.finished.connect(
             self.worker_finished
         )
 
         self.worker.start()
+
+    def handle_approval_request(
+        self,
+        description: str,
+        request: ApprovalRequest,
+    ):
+        """Ask permission on the main GUI thread."""
+
+        self.set_status(
+            "Awaiting approval...",
+            "#e5c58d",
+        )
+
+        try:
+            dialog = QMessageBox(self)
+
+            dialog.setWindowTitle(
+                "NEXA - Action Approval"
+            )
+            dialog.setText(description)
+            dialog.setIcon(
+                QMessageBox.Icon.Question
+            )
+
+            allow_button = dialog.addButton(
+                "Allow",
+                QMessageBox.ButtonRole.AcceptRole,
+            )
+
+            dialog.addButton(
+                "Cancel",
+                QMessageBox.ButtonRole.RejectRole,
+            )
+
+            dialog.setDefaultButton(
+                QMessageBox.StandardButton.NoButton
+            )
+
+            dialog.exec()
+
+            request.approved = (
+                dialog.clickedButton() is allow_button
+            )
+
+        finally:
+            # Always release the waiting worker.
+            request.event.set()
+
+        self.set_status(
+            "Thinking...",
+            "#e5c58d",
+        )
 
     def handle_response(self, response: str):
         self.add_message("NEXA", response)
@@ -439,7 +541,12 @@ class NexaWindow(QMainWindow):
     def handle_error(self, error: str):
         self.add_message(
             "System",
-            f"Error: {error}"
+            f"NEXA encountered an error:\n{error}",
+        )
+
+        self.set_status(
+            "Error",
+            "#ff8f8f",
         )
 
     def worker_finished(self):
@@ -449,21 +556,22 @@ class NexaWindow(QMainWindow):
         self.send_button.setEnabled(True)
         self.clear_button.setEnabled(True)
 
-        self.status.setText("Online")
-        self.status.setStyleSheet(
-            "color: #8fd9b6; font-weight: bold;"
-        )
+        if self.status.text() != "Error":
+            self.set_status(
+                "Ready",
+                "#8fd9b6",
+            )
 
         self.input.setFocus()
 
     def clear_chat(self):
-        """Clear displayed messages, tool events, and AI memory."""
+        """Clear visible chat, activity, and AI memory."""
 
         if self.worker is not None:
             QMessageBox.information(
                 self,
                 "NEXA",
-                "Please wait for the current response to finish."
+                "Please wait for the current response.",
             )
             return
 
@@ -473,7 +581,7 @@ class NexaWindow(QMainWindow):
             "Clear the conversation and tool activity?",
             QMessageBox.StandardButton.Yes
             | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
+            QMessageBox.StandardButton.No,
         )
 
         if confirmation != QMessageBox.StandardButton.Yes:
@@ -498,7 +606,12 @@ class NexaWindow(QMainWindow):
 
         self.add_message(
             "NEXA",
-            "Conversation cleared. How can I help?"
+            "Conversation cleared. How can I help?",
+        )
+
+        self.set_status(
+            "Ready",
+            "#8fd9b6",
         )
 
     def toggle_mode(self):
@@ -522,7 +635,7 @@ class NexaWindow(QMainWindow):
 
         self.setWindowFlag(
             Qt.WindowType.WindowStaysOnTopHint,
-            True
+            True,
         )
 
         self.mode_button.setText("Expand")
@@ -550,7 +663,7 @@ class NexaWindow(QMainWindow):
 
             self.move(
                 available.right() - self.width() - 20,
-                available.bottom() - self.height() - 20
+                available.bottom() - self.height() - 20,
             )
 
         self.raise_()
@@ -567,7 +680,7 @@ class NexaWindow(QMainWindow):
 
         self.setWindowFlag(
             Qt.WindowType.WindowStaysOnTopHint,
-            False
+            False,
         )
 
         self.setMinimumSize(850, 500)
@@ -609,8 +722,12 @@ class NexaWindow(QMainWindow):
             and self.worker.isRunning()
         ):
             event.ignore()
-            self.status.setText(
-                "Please wait for the current response..."
+
+            QMessageBox.information(
+                self,
+                "NEXA",
+                "Please wait for the current request "
+                "to finish before closing.",
             )
             return
 
