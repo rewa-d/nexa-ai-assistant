@@ -1,3 +1,5 @@
+import re
+import threading
 from collections.abc import Callable
 
 import numpy as np
@@ -16,6 +18,8 @@ class VoiceController:
         self.voice_enabled = True
         self.last_transcript = ""
         self.last_response = ""
+        self.stop_event = threading.Event()
+        self.session_active = False
 
     def start_recording(self):
         self.speaker.stop()
@@ -48,7 +52,6 @@ class VoiceController:
             return "No speech detected."
 
         self.last_transcript = command
-
         response = generate_response(
             command,
             on_tool_call=on_tool_call,
@@ -56,7 +59,7 @@ class VoiceController:
         )
         self.last_response = response
 
-        if self.voice_enabled:
+        if self.voice_enabled and not self.stop_event.is_set():
             self.speaker.speak(response)
 
         return response
@@ -76,7 +79,7 @@ class VoiceController:
 
     def automatic_listen(self) -> np.ndarray:
         self.speaker.stop()
-        return listen_until_silence()
+        return listen_until_silence(stop_event=self.stop_event)
 
     def stop_speaking(self):
         self.speaker.stop()
@@ -89,3 +92,117 @@ class VoiceController:
     def repeat_response(self):
         if self.last_response and self.voice_enabled:
             self.speaker.speak(self.last_response)
+
+    def is_stop_command(self, command: str) -> bool:
+        normalized = re.sub(r"[^\w\s]", "", command.lower())
+        normalized = " ".join(normalized.split())
+        stop_commands = {
+            "stop",
+            "stop nexa",
+            "nexa stop",
+            "stop listening",
+            "stop conversation",
+            "stop voice conversation",
+            "end conversation",
+            "end voice conversation",
+            "goodbye nexa",
+            "nexa goodbye",
+            "hey nexa stop",
+            "hey nexa stop listening",
+            "nexa stop listening",
+            "thank you nexa goodbye"
+        }
+        return normalized in stop_commands
+
+    def wait_for_speech(self):
+        while self.speaker.is_speaking():
+            if self.stop_event.wait(0.1):
+                self.speaker.stop()
+                break
+
+    def stop_conversation(self):
+        self.stop_event.set()
+        self.speaker.stop()
+
+    def run_conversation(
+        self,
+        on_status: Callable | None = None,
+        on_transcript: Callable | None = None,
+        on_response: Callable | None = None,
+        on_tool_call: Callable | None = None,
+        request_approval: Callable | None = None
+    ):
+        if self.session_active:
+            raise RuntimeError("A voice conversation is already active.")
+
+        self.session_active = True
+
+        def report_status(status: str):
+            if on_status is not None:
+                on_status(status)
+
+        def guarded_approval(description: str) -> bool:
+            if self.stop_event.is_set() or request_approval is None:
+                return False
+
+            approved = request_approval(description)
+            return approved and not self.stop_event.is_set()
+
+        try:
+            while not self.stop_event.is_set():
+                report_status("Listening...")
+                audio = self.automatic_listen()
+
+                if self.stop_event.is_set():
+                    break
+
+                if audio.size == 0:
+                    continue
+
+                report_status("Transcribing...")
+                command = self.transcribe(audio)
+
+                if self.stop_event.is_set():
+                    break
+
+                if not command.strip():
+                    continue
+
+                if on_transcript is not None:
+                    on_transcript(command)
+
+                if self.is_stop_command(command):
+                    farewell = "Voice conversation ended."
+                    if on_response is not None:
+                        on_response(farewell)
+                    report_status("Speaking...")
+                    if self.voice_enabled:
+                        self.speaker.speak(farewell)
+                        self.wait_for_speech()
+                    break
+
+                report_status("Thinking...")
+                response = generate_response(
+                    command,
+                    on_tool_call=on_tool_call,
+                    request_approval=guarded_approval
+                )
+
+                if self.stop_event.is_set():
+                    break
+
+                self.last_response = response
+
+                if on_response is not None:
+                    on_response(response)
+
+                if self.voice_enabled:
+                    report_status("Speaking...")
+                    self.speaker.speak(response)
+                    self.wait_for_speech()
+
+        finally:
+            self.speaker.stop()
+            self.session_active = False
+            self.stop_event.set()
+            report_status("Ready")

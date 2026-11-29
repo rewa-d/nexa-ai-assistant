@@ -1,3 +1,4 @@
+import threading
 from collections import deque
 
 import numpy as np
@@ -13,10 +14,11 @@ def calculate_rms(audio: np.ndarray) -> float:
 
 
 def listen_until_silence(
-    threshold: float = 0.015,
-    silence_duration: float = 1.5,
+    threshold: float = 0.008,
+    silence_duration: float = 2.5,
     max_duration: float = 60,
-    start_timeout: float = 10
+    start_timeout: float = 10,
+    stop_event: threading.Event | None = None
 ) -> np.ndarray:
     block_duration = 0.1
     block_size = int(SAMPLE_RATE * block_duration)
@@ -26,6 +28,9 @@ def listen_until_silence(
     silent_blocks = 0
     elapsed_blocks = 0
 
+    if stop_event is not None and stop_event.is_set():
+        return np.array([], dtype=np.float32)
+
     with sd.InputStream(
         samplerate=SAMPLE_RATE,
         channels=CHANNELS,
@@ -33,18 +38,23 @@ def listen_until_silence(
         blocksize=block_size
     ) as stream:
         while elapsed_blocks * block_duration < max_duration:
+            if stop_event is not None and stop_event.is_set():
+                return np.array([], dtype=np.float32)
+
             audio, overflowed = stream.read(block_size)
             elapsed_blocks += 1
             level = calculate_rms(audio)
 
             if not speech_started:
                 pre_roll.append(audio.copy())
+
                 if level >= threshold:
                     speech_started = True
                     frames.extend(pre_roll)
                     silent_blocks = 0
                 elif elapsed_blocks * block_duration >= start_timeout:
                     break
+
                 continue
 
             frames.append(audio.copy())
@@ -56,6 +66,9 @@ def listen_until_silence(
 
             if silent_blocks * block_duration >= silence_duration:
                 break
+
+    if stop_event is not None and stop_event.is_set():
+        return np.array([], dtype=np.float32)
 
     if not speech_started or not frames:
         return np.array([], dtype=np.float32)
