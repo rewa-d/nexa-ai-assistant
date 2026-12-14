@@ -16,12 +16,23 @@ from src.llm import (
 )
 from src.tools.registry import AVAILABLE_TOOLS
 from src.voice.voice_controller import VoiceController
+from src.voice.approval_handler import ApprovalHandler
 
 
 class ApprovalRequest:
     def __init__(self):
         self.event = threading.Event()
         self.approved = False
+        self.lock = threading.Lock()
+
+    def resolve(self, approved: bool):
+        with self.lock:
+            if self.event.is_set():
+                return False
+
+            self.approved = bool(approved)
+            self.event.set()
+            return True
 
 
 class AssistantWorker(QThread):
@@ -68,6 +79,7 @@ class VoiceWorker(QThread):
     def __init__(self):
         super().__init__()
         self.controller = VoiceController()
+        self.approval_handler = ApprovalHandler(self.controller)
 
     def run(self):
         try:
@@ -93,13 +105,11 @@ class VoiceWorker(QThread):
         request = ApprovalRequest()
         self.approval_requested.emit(description, request)
 
-        while not request.event.wait(0.1):
-            if self.controller.stop_event.is_set():
-                return False
-
-        return (
-            request.approved
-            and not self.controller.stop_event.is_set()
+        return self.approval_handler.request(
+            description,
+            request,
+            self.status_changed.emit,
+            self.transcript_ready.emit
         )
 
     def stop(self):
@@ -813,6 +823,7 @@ class NexaWindow(QMainWindow):
             "Transcribing...": "#A8B7FF",
             "Thinking...": "#E5C58D",
             "Speaking...": "#65E0B5",
+            "Listening for approval...": "#00D9FF",
             "Awaiting approval...": "#E5C58D"
         }
 
@@ -821,6 +832,7 @@ class NexaWindow(QMainWindow):
             "Transcribing...": "Processing speech",
             "Thinking...": "Generating response",
             "Speaking...": "NEXA is speaking",
+            "Listening for approval...": "Microphone active - say Allow or Cancel",
             "Awaiting approval...": "Waiting for permission"
         }
 
@@ -868,8 +880,7 @@ class NexaWindow(QMainWindow):
         request: ApprovalRequest
     ):
         if self.voice_stopping or self.closing_requested:
-            request.approved = False
-            request.event.set()
+            request.resolve(False)
             return
 
         self.set_status(
@@ -909,9 +920,21 @@ class NexaWindow(QMainWindow):
 
             dialog.setDefaultButton(cancel_button)
             dialog.setEscapeButton(cancel_button)
-            dialog.exec()
+            timer = QTimer(dialog)
 
-            request.approved = (
+            def check_resolution():
+                if request.event.is_set():
+                    dialog.done(0)
+
+            timer.timeout.connect(check_resolution)
+            timer.start(100)
+
+            if not request.event.is_set():
+                dialog.exec()
+
+            timer.stop()
+
+            request.resolve(
                 dialog.clickedButton() is allow_button
                 and not self.voice_stopping
                 and not self.closing_requested
@@ -919,7 +942,7 @@ class NexaWindow(QMainWindow):
 
         finally:
             self.active_approval_dialog = None
-            request.event.set()
+            request.resolve(False)
 
         if not self.voice_stopping:
             self.set_status(
