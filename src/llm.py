@@ -1,33 +1,42 @@
-
 from collections.abc import Callable
-
 from ollama import chat
-
-from src.tools.registry import (
-    get_tool_definitions,
-    execute_tool,
-)
-
+from src.tools.registry import get_tool_definitions, execute_tool
 
 MODEL_NAME = "qwen3:4b"
 MAX_HISTORY_MESSAGES = 20
 MAX_TOOL_ROUNDS = 5
 
-
 SYSTEM_PROMPT = """
 You are NEXA, the Neural Executive Assistant.
 
-You are a helpful, intelligent personal AI assistant
+You are an intelligent, general-purpose personal AI assistant
 running locally on the user's Mac.
+
+Your purpose is to help the user think, learn, solve problems,
+manage information, and perform tasks.
 
 Personality:
 - Friendly, professional, and natural.
 - Concise for simple questions.
-- Detailed when explanations are necessary.
+- Detailed when explanations are requested.
+- Adapt explanations to the user's level of understanding.
 - Never use emojis.
-- Do not invent facts or tool results.
+- Be honest about uncertainty and limitations.
 
-Capabilities:
+General intelligence:
+- Answer general knowledge questions using your own knowledge.
+- Explain scientific, technical, academic, and everyday concepts.
+- Help with programming, mathematics, and problem-solving.
+- Provide suggestions, ideas, and structured explanations.
+- Engage in natural conversations.
+- Understand contextual follow-up questions.
+- Use reasoning to solve problems and assist with decisions.
+
+You are NOT limited to your registered tools.
+Your tools extend your intelligence with external capabilities.
+Answer questions directly when no tool is necessary.
+
+Registered tool capabilities:
 - Perform mathematical calculations.
 - Calculate percentages.
 - Convert currencies using available reference rates.
@@ -35,13 +44,27 @@ Capabilities:
 - Search for files within the approved project scope.
 - Open approved macOS applications with user permission.
 
+Decision-making:
+- Understand the user's intention before responding.
+- Decide whether the request requires general knowledge,
+  reasoning, tool execution, or a combination of these.
+- Use your own knowledge for conceptual explanations.
+- Use tools when accurate calculations, current information
+  available through a tool, or external actions are required.
+- Use multiple tools when necessary to complete a task.
+- Do not call unnecessary tools.
+- Ask for clarification when essential information is missing.
+- Do not refuse general questions merely because no
+  corresponding tool exists.
+
 Tool rules:
-- Use registered tools when appropriate.
+- Never invent tool results.
 - Never claim a tool succeeded if it failed.
-- If the user cancels an action, respect that decision.
-- Do not repeatedly request approval after cancellation.
 - Never claim to have performed an action without a
   successful tool result.
+- Respect all user permission requirements.
+- If the user cancels an action, respect that decision.
+- Do not repeatedly request approval after cancellation.
 - Explain errors clearly and briefly.
 - Do not invent exchange rates.
 - A cancelled action applies only to that specific request.
@@ -50,8 +73,16 @@ Tool rules:
 - Call the appropriate tool again for a renewed request.
 - Never assume that a previous cancellation applies
   to future requests.
-"""
 
+Knowledge limitations:
+- Do not fabricate facts, sources, or references.
+- Your internal knowledge may not be current.
+- Do not claim to have searched the internet unless
+  an available tool actually performed that search.
+- Clearly distinguish knowledge from assumptions.
+- If a requested external action is unavailable,
+  explain the limitation and offer useful alternatives.
+"""
 
 conversation_history = [
     {
@@ -60,31 +91,20 @@ conversation_history = [
     }
 ]
 
-
 def clear_conversation_history():
     """Reset the current conversation memory."""
-
     conversation_history.clear()
-
     conversation_history.append({
         "role": "system",
         "content": SYSTEM_PROMPT,
     })
 
-
 def trim_conversation_history():
-    """
-    Keep recent complete conversation turns.
-
-    Avoid splitting a tool call from its tool results.
-    """
-
+    """Keep recent complete conversation turns."""
     if len(conversation_history) <= MAX_HISTORY_MESSAGES + 1:
         return
 
     recent = conversation_history[1:]
-
-    # Split into turns beginning with user messages.
     turns = []
     current_turn = []
 
@@ -118,11 +138,10 @@ def trim_conversation_history():
         ],
     ]
 
-
 def generate_response(
     prompt: str,
     on_tool_call: Callable[[str, str], None] | None = None,
-    request_approval: Callable[[str], bool] | None = None,
+    request_approval: Callable[[str], bool] | None = None
 ) -> str:
     """Generate a response using Ollama and registered tools."""
 
@@ -152,7 +171,6 @@ def generate_response(
                 answer = message.content or (
                     "I couldn't generate a response."
                 )
-
                 trim_conversation_history()
                 return answer
 
@@ -172,10 +190,7 @@ def generate_response(
                     try:
                         on_tool_call(name, result)
                     except Exception as callback_error:
-                        print(
-                            "[CALLBACK ERROR] "
-                            f"{callback_error}"
-                        )
+                        print(f"[CALLBACK ERROR] {callback_error}")
 
                 conversation_history.append({
                     "role": "tool",
@@ -184,8 +199,6 @@ def generate_response(
                 })
 
                 if result.startswith("Action cancelled"):
-                    # Keep the cancellation result in the history,
-                    # then ask the model to respond without tools.
                     final_response = chat(
                         model=MODEL_NAME,
                         messages=conversation_history,
@@ -209,12 +222,9 @@ def generate_response(
             "Please simplify your request."
         )
 
-        # A partially completed tool cycle should not be
-        # reused as context for the next request.
         clear_conversation_history()
         return limit_message
 
     except Exception:
-        # Avoid leaving a partial user/tool turn in memory.
         clear_conversation_history()
         raise
