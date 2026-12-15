@@ -1,10 +1,32 @@
+# Virtual environment
 .venv/
+
+# Environment variables
 .env
 .env.*
 !.env.example
+
+# IDE files
 .idea/
+
+# Python cache
 __pycache__/
 *.pyc
+.pytest_cache/
+
+# macOS files
 .DS_Store
+
 # Temporary audio recordings
 temp/
+
+# OAuth credentials and tokens
+credentials.json
+client_secret*.json
+token.json
+token_*.json
+tokens/
+
+# Private email data
+email_cache/
+email_exports/
