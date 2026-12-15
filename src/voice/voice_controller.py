@@ -1,15 +1,13 @@
 import re
 import threading
 from collections.abc import Callable
-
 import numpy as np
-
 from src.llm import generate_response
 from src.voice.audio_capture import AudioRecorder
 from src.voice.speech_to_text import transcribe_audio
 from src.voice.text_to_speech import SpeechEngine
 from src.voice.voice_activity import listen_until_silence
-
+from src.voice.interruption_detector import InterruptionDetector
 
 class VoiceController:
     def __init__(self):
@@ -20,6 +18,9 @@ class VoiceController:
         self.last_response = ""
         self.stop_event = threading.Event()
         self.session_active = False
+        self.interruption_detector = InterruptionDetector(
+            self.speaker, self.stop_event
+        )
 
     def start_recording(self):
         self.speaker.stop()
@@ -50,7 +51,6 @@ class VoiceController:
         command = command.strip()
         if not command:
             return "No speech detected."
-
         self.last_transcript = command
         response = generate_response(
             command,
@@ -58,10 +58,8 @@ class VoiceController:
             request_approval=request_approval
         )
         self.last_response = response
-
         if self.voice_enabled and not self.stop_event.is_set():
             self.speaker.speak(response)
-
         return response
 
     def process_audio(
@@ -120,6 +118,30 @@ class VoiceController:
                 self.speaker.stop()
                 break
 
+    def speak_with_interruption(self, response: str) -> str | None:
+        if not self.voice_enabled or self.stop_event.is_set():
+            return None
+
+        self.speaker.speak(response)
+
+        try:
+            action = self.interruption_detector.listen()
+        except Exception as error:
+            print(f"[INTERRUPTION ERROR] {error}")
+            self.wait_for_speech()
+            return None
+
+        if self.stop_event.is_set():
+            self.speaker.stop()
+            return None
+
+        if action == "end":
+            self.stop_conversation()
+        elif action == "interrupt":
+            self.speaker.stop()
+
+        return action
+
     def stop_conversation(self):
         self.stop_event.set()
         self.speaker.stop()
@@ -144,7 +166,6 @@ class VoiceController:
         def guarded_approval(description: str) -> bool:
             if self.stop_event.is_set() or request_approval is None:
                 return False
-
             approved = request_approval(description)
             return approved and not self.stop_event.is_set()
 
@@ -155,7 +176,6 @@ class VoiceController:
 
                 if self.stop_event.is_set():
                     break
-
                 if audio.size == 0:
                     continue
 
@@ -164,7 +184,6 @@ class VoiceController:
 
                 if self.stop_event.is_set():
                     break
-
                 if not command.strip():
                     continue
 
@@ -198,8 +217,15 @@ class VoiceController:
 
                 if self.voice_enabled:
                     report_status("Speaking...")
-                    self.speaker.speak(response)
-                    self.wait_for_speech()
+                    action = self.speak_with_interruption(response)
+
+                    if action == "end":
+                        if on_response is not None:
+                            on_response("Voice conversation ended.")
+                        break
+
+                    if action == "interrupt":
+                        print("[VOICE] Speech interrupted by user.")
 
         finally:
             self.speaker.stop()
