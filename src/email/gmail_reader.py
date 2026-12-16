@@ -81,6 +81,10 @@ def parse_email(message: dict) -> dict:
     return {
         "id": message.get("id", ""),
         "thread_id": message.get("threadId", ""),
+        "message_id": headers.get("message-id", ""),
+        "in_reply_to": headers.get("in-reply-to", ""),
+        "references": headers.get("references", ""),
+        "reply_to": headers.get("reply-to", ""),
         "sender": headers.get("from", ""),
         "recipient": headers.get("to", ""),
         "subject": headers.get("subject", "(No subject)"),
