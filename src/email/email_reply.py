@@ -1,16 +1,21 @@
 import re
 from email.utils import getaddresses
+
 from src.email.gmail_auth import EXPECTED_EMAIL
 from src.email.gmail_sender import EmailDraft, validate_draft
 from src.email.email_drafter import generate_reply_body
 
+
 MESSAGE_ID_PATTERN = re.compile(r"<[^<>\s@]+@[^<>\s@]+>")
+
 
 class ClarificationRequired(Exception):
     """Raised when additional user instructions are needed."""
 
+
 def extract_single_address(value: str) -> str:
     """Extract exactly one email address from a header."""
+
     if not value or "\r" in value or "\n" in value:
         raise ValueError("Invalid email address header.")
 
@@ -26,8 +31,13 @@ def extract_single_address(value: str) -> str:
 
     return address
 
-def select_reply_message(thread: list[dict]) -> dict:
+
+def select_reply_message(
+    thread: list[dict],
+    allow_follow_up: bool = False
+) -> dict:
     """Select the latest incoming message for a reply."""
+
     if not thread:
         raise ValueError("Cannot reply to an empty thread.")
 
@@ -45,16 +55,31 @@ def select_reply_message(thread: list[dict]) -> dict:
         latest_message.get("sender", "")
     )
 
-    if sender.lower() == EXPECTED_EMAIL.lower():
+    if sender.lower() != EXPECTED_EMAIL.lower():
+        return latest_message
+
+    if not allow_follow_up:
         raise ClarificationRequired(
             "The latest message was sent by you. "
-            "Please confirm whether you want to send a follow-up."
+            "Please explicitly request a follow-up email."
         )
 
-    return latest_message
+    for message in reversed(thread[:-1]):
+        sender = extract_single_address(
+            message.get("sender", "")
+        )
+
+        if sender.lower() != EXPECTED_EMAIL.lower():
+            return message
+
+    raise ClarificationRequired(
+        "No incoming message was found for this follow-up."
+    )
+
 
 def build_reply_subject(subject: str) -> str:
     """Preserve the original subject with a reply prefix."""
+
     subject = subject.strip()
 
     if not subject:
@@ -65,8 +90,10 @@ def build_reply_subject(subject: str) -> str:
 
     return f"Re: {subject}"
 
+
 def build_reply_references(message: dict) -> tuple[str, str]:
     """Construct validated RFC reply reference headers."""
+
     message_id = message.get("message_id", "").strip()
 
     if not MESSAGE_ID_PATTERN.fullmatch(message_id):
@@ -92,12 +119,18 @@ def build_reply_references(message: dict) -> tuple[str, str]:
 
     return message_id, " ".join(references)
 
+
 def prepare_reply(
     thread: list[dict],
-    user_instruction: str
+    user_instruction: str,
+    allow_follow_up: bool = False
 ) -> EmailDraft:
     """Prepare a thread-aware reply without sending it."""
-    original_message = select_reply_message(thread)
+
+    original_message = select_reply_message(
+        thread,
+        allow_follow_up=allow_follow_up
+    )
 
     sender = extract_single_address(
         original_message.get("sender", "")

@@ -1,3 +1,4 @@
+
 import json
 from datetime import date, time
 from typing import Literal
@@ -10,8 +11,10 @@ from src.email.datetime_utils import normalize_event_datetime
 MODEL_NAME = "qwen3:4b"
 MAX_INPUT_CHARACTERS = 20000
 
+
 class EmailDeadline(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
     description: str
     date: str
     time: str | None
@@ -21,14 +24,15 @@ class EmailDeadline(BaseModel):
     @field_validator("time", "timezone", mode="before")
     @classmethod
     def normalize_optional_fields(cls, value):
-        """Normalize missing optional deadline fields."""
         if isinstance(value, str):
             if value.strip().lower() in {"null", "none", ""}:
                 return None
         return value
 
+
 class EmailAnalysis(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
     category: Literal[
         "interview_invitation",
         "application_acknowledgement",
@@ -62,7 +66,6 @@ class EmailAnalysis(BaseModel):
     )
     @classmethod
     def normalize_optional_fields(cls, value):
-        """Normalize textual null values in optional fields."""
         if isinstance(value, str):
             if value.strip().lower() in {"null", "none", ""}:
                 return None
@@ -71,7 +74,6 @@ class EmailAnalysis(BaseModel):
     @field_validator("deadlines", mode="before")
     @classmethod
     def remove_undated_deadlines(cls, value):
-        """Remove placeholder deadlines without a calendar date."""
         if not isinstance(value, list):
             return value
 
@@ -97,7 +99,6 @@ class EmailAnalysis(BaseModel):
     @computed_field
     @property
     def event_datetime(self) -> str | None:
-        """Construct the event datetime deterministically."""
         if not self.event_date:
             return None
 
@@ -106,6 +107,7 @@ class EmailAnalysis(BaseModel):
             self.event_time,
             self.event_timezone
         )
+
 
 SYSTEM_PROMPT = """
 You are NEXA's email analysis component.
@@ -172,18 +174,65 @@ CLASSIFICATION RULES:
   the conversation explicitly changes that status.
 
 ACTION AND RESPONSE RULES:
-- action_required means the mailbox owner has an outstanding
-  task, obligation or requested action.
-- response_required means a direct email reply is explicitly
-  requested or clearly necessary to continue the conversation.
-- Completing an assessment, uploading a document or submitting
-  a repository link does not automatically require an email reply.
+- Messages are supplied in chronological sequence.
+- Incoming messages are received by the mailbox owner.
+- Outgoing messages are sent by the mailbox owner.
+- Read every message before determining outstanding actions.
+- Identify requests made in incoming messages.
+- Check subsequent outgoing messages to determine whether
+  each request has already been fulfilled.
+- A confirmation sent by the mailbox owner completes
+  the corresponding confirmation request.
+- A request to reschedule does not confirm availability.
+- A promise to complete a task does not establish that
+  the task has been completed.
+- Do not treat every outgoing message as completing
+  every outstanding request.
+- Exclude completed actions and their associated deadlines.
+- Preserve independent tasks that remain outstanding.
+- Extract every distinct outstanding action, including
+  preparation tasks without explicit calendar deadlines.
+- action_required is true only when an outstanding
+  task, obligation or requested action remains.
+- response_required is true only when an outstanding
+  email reply is explicitly requested or clearly necessary.
+- An already completed reply must not be requested again.
+- Completing an assessment or uploading a document does
+  not automatically require an email reply.
 - If a submission channel is unspecified, do not assume email.
 - Acknowledgements, newsletters and rejections normally
   require no action unless a specific obligation is stated.
 - Optional future opportunities are not outstanding obligations.
 - Return an empty action_items list when no action is required.
-- Identify only actions that remain outstanding.
+
+CONVERSATION STATE EXAMPLES:
+
+Example 1:
+Incoming: Please confirm your interview availability.
+Outgoing: I confirm my availability.
+Result:
+action_required: false
+response_required: false
+action_items: []
+deadlines: []
+
+Example 2:
+Incoming: Confirm your availability by 19 December.
+Also prepare a presentation for the interview.
+Outgoing: I confirm my availability.
+Result:
+action_required: true
+response_required: false
+action_items: ["Prepare a presentation"]
+deadlines: []
+
+Example 3:
+Incoming: Please confirm your availability.
+Outgoing: Could we reschedule the interview?
+Result:
+The original confirmation has not been completed.
+The mailbox owner is awaiting a scheduling response.
+Do not recommend confirming an unaccepted interview time.
 
 PRIORITY RULES:
 - Security risk must be reported separately through
@@ -202,6 +251,20 @@ PRIORITY RULES:
   further action or urgent obligation is required.
 
 TEMPORAL ANALYSIS RULES:
+- The deadlines list represents outstanding deadlines only,
+  not a historical record of every deadline in the conversation.
+- Determine outstanding action_items before extracting deadlines.
+- Every deadline must correspond to an outstanding action.
+- If an action has already been completed, its deadline
+  must not appear in the deadlines list.
+- If a requested email confirmation has already been sent,
+  exclude its confirmation deadline.
+- If no outstanding action has an explicit calendar deadline,
+  return deadlines: [].
+- Completed deadlines may be mentioned historically in the
+  summary but must not appear as outstanding deadlines.
+- Before returning the result, verify that action_items,
+  deadlines and response_required are mutually consistent.
 - Analyse the conversation in chronological order.
 - Prefer the latest confirmed information when earlier
   information has been explicitly changed.
@@ -288,6 +351,11 @@ Action required: false
 Response required: false
 
 SUMMARY RULES:
+- Describe the current state of the entire conversation.
+- Distinguish completed actions from outstanding actions.
+- Do not describe a completed request as still pending.
+- Preserve confirmed future events even when the
+  associated confirmation request has been completed.
 - Keep summaries concise, factual and useful.
 - Include important organisations, decisions and requirements
   when explicitly stated.
@@ -298,11 +366,46 @@ SUMMARY RULES:
 Return only the structured analysis.
 """
 
+
+def reconcile_confirmation_deadlines(
+    analysis: EmailAnalysis
+) -> None:
+    """Remove inconsistent interview confirmation deadlines."""
+
+    if analysis.category != "interview_invitation":
+        return
+
+    if analysis.response_required:
+        return
+
+    confirmation_pending = any(
+        "confirm" in item.lower()
+        for item in analysis.action_items
+    )
+
+    if confirmation_pending:
+        return
+
+    confirmation_descriptions = {
+        "confirm availability",
+        "confirm availability for interview",
+        "confirm interview availability"
+    }
+
+    analysis.deadlines = [
+        deadline
+        for deadline in analysis.deadlines
+        if deadline.description.strip().lower()
+        not in confirmation_descriptions
+    ]
+
+
 def validate_analysis(
     analysis: EmailAnalysis,
     messages: list[dict]
 ) -> None:
     """Validate extracted dates, times and source references."""
+
     if analysis.security_warning and not any(
         note.strip() for note in analysis.security_notes
     ):
@@ -373,6 +476,7 @@ def validate_analysis(
             )
 
         _ = analysis.event_datetime
+
     elif any(
         value is not None for value in (
             analysis.event_time,
@@ -384,12 +488,25 @@ def validate_analysis(
             "Event fields exist without a confirmed event date."
         )
 
+    reconcile_confirmation_deadlines(analysis)
+
+
 def analyze_thread(thread: list[dict]) -> EmailAnalysis:
     """Analyse an email conversation using the local LLM."""
+
     if not thread:
         raise ValueError("Cannot analyse an empty email thread.")
 
     cleaned_thread = preprocess_thread(thread)
+
+    for index, message in enumerate(cleaned_thread, start=1):
+        message["sequence"] = index
+        message["direction"] = (
+            "outgoing"
+            if message["sender_address"].lower()
+            == EXPECTED_EMAIL.lower()
+            else "incoming"
+        )
 
     input_data = {
         "mailbox_owner": EXPECTED_EMAIL,
@@ -430,6 +547,7 @@ def analyze_thread(thread: list[dict]) -> EmailAnalysis:
     validate_analysis(analysis, cleaned_thread)
 
     return analysis
+
 
 def analyze_email(email: dict) -> EmailAnalysis:
     """Analyse an individual email."""

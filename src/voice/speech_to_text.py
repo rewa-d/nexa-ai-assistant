@@ -2,13 +2,43 @@ import mlx_whisper
 import numpy as np
 
 MODEL_NAME = "mlx-community/whisper-medium-mlx"
+SAMPLE_RATE = 16000
 
 GENERAL_PROMPT = (
-    "NEXA, Neural Executive Assistant. "
-    "macOS applications include Calculator, Notes, "
-    "Safari, Finder, Calendar and TextEdit. "
-    "Australian English."
+    "A conversation between a user and a personal AI assistant "
+    "named NEXA, using natural English."
 )
+
+
+def prepare_audio(audio: np.ndarray) -> np.ndarray:
+    if audio is None or audio.size == 0:
+        return np.array([], dtype=np.float32)
+
+    audio = np.asarray(audio, dtype=np.float32).flatten()
+
+    if not np.all(np.isfinite(audio)):
+        raise ValueError("Audio contains invalid samples.")
+
+    audio = audio - np.mean(audio)
+    peak = float(np.max(np.abs(audio)))
+
+    if peak < 0.001:
+        return np.array([], dtype=np.float32)
+
+    if peak < 0.5:
+        gain = min(0.5 / peak, 8.0)
+        audio = audio * gain
+
+    audio = np.clip(audio, -1.0, 1.0)
+
+    padding = np.zeros(
+        int(SAMPLE_RATE * 0.25),
+        dtype=np.float32
+    )
+
+    return np.concatenate(
+        (padding, audio, padding)
+    ).astype(np.float32)
 
 
 def extract_transcript(result: dict, context: str) -> str:
@@ -23,14 +53,15 @@ def extract_transcript(result: dict, context: str) -> str:
         if not text:
             continue
 
-        if no_speech > 0.6:
-            continue
+        if context == "approval":
+            if confidence < -0.6 or no_speech > 0.6:
+                return ""
 
-        if context == "approval" and confidence < -0.6:
+        if no_speech > 0.6 and confidence < -1.0:
             return ""
 
         if confidence < -1.0:
-            continue
+            return ""
 
         accepted.append(text)
 
@@ -42,25 +73,24 @@ def transcribe_audio(
     language: str = "en",
     context: str = "general"
 ) -> str:
-    if audio is None or audio.size == 0:
-        return ""
+    audio = prepare_audio(audio)
 
-    audio = np.asarray(audio, dtype=np.float32).flatten()
-
-    if not np.all(np.isfinite(audio)):
-        raise ValueError("Audio contains invalid samples.")
-
-    if np.max(np.abs(audio)) < 0.001:
+    if audio.size == 0:
         return ""
 
     result = mlx_whisper.transcribe(
         audio,
         path_or_hf_repo=MODEL_NAME,
         language=language,
-        temperature=0.0,
+        task="transcribe",
+        temperature=(
+            0.0 if context == "approval"
+            else (0.0, 0.2, 0.4)
+        ),
         condition_on_previous_text=False,
         initial_prompt=(
-            None if context == "approval" else GENERAL_PROMPT
+            None if context == "approval"
+            else GENERAL_PROMPT
         ),
         no_speech_threshold=0.6,
         logprob_threshold=-1.0,
@@ -78,7 +108,8 @@ def transcribe_file(
         file_path,
         path_or_hf_repo=MODEL_NAME,
         language=language,
-        temperature=0.0,
+        task="transcribe",
+        temperature=(0.0, 0.2, 0.4),
         condition_on_previous_text=False,
         initial_prompt=GENERAL_PROMPT,
         no_speech_threshold=0.6,

@@ -1,4 +1,3 @@
-
 from collections.abc import Callable
 
 from src.tools.calculator import calculate
@@ -6,7 +5,10 @@ from src.tools.currency_converter import convert_currency
 from src.tools.date_time import get_current_datetime
 from src.tools.file_search import search_files
 from src.tools.app_launcher import open_application
-
+from src.tools.email_tools import (
+    search_emails,
+    analyze_email_thread
+)
 
 AVAILABLE_TOOLS: dict[str, Callable] = {
     "calculate": calculate,
@@ -14,22 +16,27 @@ AVAILABLE_TOOLS: dict[str, Callable] = {
     "search_files": search_files,
     "open_application": open_application,
     "convert_currency": convert_currency,
+    "search_emails": search_emails,
+    "analyze_email_thread": analyze_email_thread
 }
 
 APPROVAL_REQUIRED = {"open_application"}
 
+EMAIL_TOOLS = {
+    "search_emails",
+    "analyze_email_thread"
+}
 
 def get_tool_definitions() -> list[Callable]:
     """Return the tools available to Ollama."""
     return list(AVAILABLE_TOOLS.values())
 
-
 def execute_tool(
     name: str,
     arguments: dict,
-    request_approval: Callable[[str], bool] | None = None,
+    request_approval: Callable[[str], bool] | None = None
 ) -> str:
-    """Execute an approved tool with validated arguments."""
+    """Execute a registered tool with validated arguments."""
 
     tool = AVAILABLE_TOOLS.get(name)
 
@@ -58,13 +65,12 @@ def execute_tool(
                 f"NEXA wants to open {app_name}.\n\n"
                 "Do you want to allow this action?"
             )
-        except Exception as error:
+        except Exception:
             return (
-                "Action cancelled: Approval could not be obtained. "
-                f"Details: {error}"
+                "Action cancelled: Approval could not be obtained."
             )
 
-        if not approved:
+        if approved is not True:
             return "Action cancelled by the user."
 
     try:
@@ -72,6 +78,13 @@ def execute_tool(
         return str(result)
 
     except Exception as error:
+        if name in EMAIL_TOOLS:
+            return (
+                f"Tool error in '{name}': "
+                f"{type(error).__name__}. "
+                "The email operation could not be completed."
+            )
+
         return (
             f"Tool error in '{name}': "
             f"{type(error).__name__}: {error}"

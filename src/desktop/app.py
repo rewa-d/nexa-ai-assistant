@@ -1,3 +1,6 @@
+from src.desktop.email_preview import EmailPreviewDialog
+from src.email.gmail_sender import EmailDraft
+
 import sys
 import threading
 
@@ -35,7 +38,24 @@ class ApprovalRequest:
             return True
 
 
+
+class EmailReviewRequest:
+    def __init__(self):
+        self.event = threading.Event()
+        self.lock = threading.Lock()
+        self.reviewed_draft = None
+
+    def resolve(self, draft=None):
+        with self.lock:
+            if self.event.is_set():
+                return
+
+            self.reviewed_draft = draft
+            self.event.set()
+
+
 class AssistantWorker(QThread):
+    email_review_requested = Signal(object, object)
     response_ready = Signal(str)
     error_occurred = Signal(str)
     tool_executed = Signal(str, str)
@@ -50,7 +70,8 @@ class AssistantWorker(QThread):
             response = generate_response(
                 self.prompt,
                 on_tool_call=self.report_tool,
-                request_approval=self.request_permission
+                request_approval=self.request_permission,
+                review_email=self.request_email_review
             )
             self.response_ready.emit(response)
         except Exception as error:
@@ -61,6 +82,25 @@ class AssistantWorker(QThread):
     def report_tool(self, name: str, result: str):
         self.tool_executed.emit(name, result)
 
+
+    def request_email_review(self, draft):
+        request = EmailReviewRequest()
+        self.email_review_requested.emit(draft, request)
+
+        while not request.event.wait(0.1):
+            controller = getattr(self, "controller", None)
+
+            if controller is not None and controller.stop_event.is_set():
+                request.resolve(None)
+                return None
+
+        controller = getattr(self, "controller", None)
+
+        if controller is not None and controller.stop_event.is_set():
+            return None
+
+        return request.reviewed_draft
+
     def request_permission(self, description: str) -> bool:
         request = ApprovalRequest()
         self.approval_requested.emit(description, request)
@@ -69,6 +109,7 @@ class AssistantWorker(QThread):
 
 
 class VoiceWorker(QThread):
+    email_review_requested = Signal(object, object)
     transcript_ready = Signal(str)
     response_ready = Signal(str)
     status_changed = Signal(str)
@@ -88,7 +129,8 @@ class VoiceWorker(QThread):
                 on_transcript=self.transcript_ready.emit,
                 on_response=self.response_ready.emit,
                 on_tool_call=self.report_tool,
-                request_approval=self.request_permission
+                request_approval=self.request_permission,
+                review_email=self.request_email_review
             )
         except Exception as error:
             self.error_occurred.emit(
@@ -97,6 +139,25 @@ class VoiceWorker(QThread):
 
     def report_tool(self, name: str, result: str):
         self.tool_executed.emit(name, result)
+
+
+    def request_email_review(self, draft):
+        request = EmailReviewRequest()
+        self.email_review_requested.emit(draft, request)
+
+        while not request.event.wait(0.1):
+            controller = getattr(self, "controller", None)
+
+            if controller is not None and controller.stop_event.is_set():
+                request.resolve(None)
+                return None
+
+        controller = getattr(self, "controller", None)
+
+        if controller is not None and controller.stop_event.is_set():
+            return None
+
+        return request.reviewed_draft
 
     def request_permission(self, description: str) -> bool:
         if self.controller.stop_event.is_set():
@@ -728,6 +789,9 @@ class NexaWindow(QMainWindow):
         self.worker.finished.connect(
             self.worker_finished
         )
+        self.worker.email_review_requested.connect(
+            self.handle_email_review
+        )
         self.worker.start()
 
     def toggle_voice_conversation(self):
@@ -783,6 +847,9 @@ class NexaWindow(QMainWindow):
             self.voice_worker_finished
         )
 
+        self.voice_worker.email_review_requested.connect(
+            self.handle_email_review
+        )
         self.voice_worker.start()
 
     def stop_voice_conversation(self):
@@ -873,6 +940,46 @@ class NexaWindow(QMainWindow):
 
         if self.closing_requested:
             QTimer.singleShot(0, self.close)
+
+
+    def handle_email_review(self, draft, request):
+        if self.voice_stopping or self.closing_requested:
+            request.resolve(None)
+            return
+
+        dialog = None
+        timer = None
+
+        try:
+            dialog = EmailPreviewDialog(draft, self)
+            self.active_approval_dialog = dialog
+
+            def check_cancelled():
+                if (
+                    request.event.is_set()
+                    or self.voice_stopping
+                    or self.closing_requested
+                ):
+                    dialog.reject()
+
+            timer = QTimer(dialog)
+            timer.timeout.connect(check_cancelled)
+            timer.start(100)
+
+            if not request.event.is_set():
+                dialog.exec()
+
+            if self.voice_stopping or self.closing_requested:
+                request.resolve(None)
+            else:
+                request.resolve(dialog.approved_draft)
+
+        finally:
+            if timer is not None:
+                timer.stop()
+
+            self.active_approval_dialog = None
+            request.resolve(None)
 
     def handle_approval_request(
         self,
