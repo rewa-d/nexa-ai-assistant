@@ -1,64 +1,174 @@
 # NEXA — Neural Executive Assistant
 
-**NEXA** is a locally running, tool-enabled AI personal assistant built with Python and Ollama.
+![Python](https://img.shields.io/badge/Python-3.12-blue)
+![Platform](https://img.shields.io/badge/Platform-macOS-lightgrey)
+![LLM](https://img.shields.io/badge/LLM-Qwen3%204B-purple)
+![Tests](https://img.shields.io/badge/Tests-142%20Passed-brightgreen)
+![Version](https://img.shields.io/badge/Version-1.0-orange)
 
-The project explores agentic AI by combining a local large language model with conversation memory, function calling, and controlled desktop automation.
+**A local-first, voice-enabled agentic AI desktop assistant with intelligent tool orchestration and human-in-the-loop automation.**
 
-NEXA is being developed as a portfolio project, with the long-term goal of creating a JARVIS-style desktop assistant.
+NEXA combines local large language model inference, natural-language interaction, contextual reasoning, desktop automation and intelligent email workflows within a unified desktop application.
 
-## Current Features
+The project explores practical agentic AI engineering, with an emphasis on controlled tool execution, privacy-conscious architecture, structured information extraction and reproducible evaluation.
 
-- **Local AI conversations:** Powered by Qwen3 4B through Ollama.
-- **Conversation memory:** Maintains recent conversation context, with a command to reset memory.
-- **Calculator:** Performs addition, subtraction, multiplication, and division.
-- **Date and time:** Retrieves local system time and supports international timezones.
-- **File search:** Searches filenames within the NEXA project directory.
-- **Mac application launcher:** Opens applications from a predefined allowlist.
-- **Tool registry:** Centralises approved tools and their execution.
-- **Multi-step tool execution:** Supports multiple rounds of model-driven tool calls, with an execution limit.
-- **Custom assistant personality:** Designed for clear, professional, conversational responses.
+## Visual demonstration
+
+**[Watch the NEXA V1 live demonstration](https://github.com/rewa-d/nexa-ai-assistant/releases/download/v1.0.0/NEXA_V1_Final_Demo.mp4)**
+
+Explore the [complete portfolio demonstration](docs/DEMO.md) for screenshots of the desktop interface, voice interaction, tool execution and intelligent email workflows.
+
+### Desktop dashboard
+
+![NEXA dashboard](docs/assets/01-dashboard.png)
+
+### Human-in-the-loop automation
+
+![Application permission dialog](docs/assets/05-app-approval.png)
+
+### Intelligent email analysis
+
+![Email conversation analysis](docs/assets/06-email-analysis.png)
+
+### Email review and approval
+
+![Email approval dialog](docs/assets/09-email-approval.png)
+
+The email demonstration uses a synthetic interview scenario. Email addresses have been redacted for privacy.
+
+## Key Features
+
+### Local AI and Agentic Reasoning
+
+- Local inference using Qwen3 4B through Ollama.
+- Natural-language conversations.
+- Session-based conversational memory.
+- Dynamic tool selection and execution.
+- Bounded multi-step tool-calling workflows.
+- Centralised tool registry and permission controls.
+
+### Desktop Interface
+
+- PySide6 graphical interface.
+- Expandable dashboard and compact assistant mode.
+- Real-time tool activity monitoring.
+- Interactive approval dialogs.
+- Conversation history and reset controls.
+- Background processing for responsive interaction.
+
+### Voice Interaction
+
+- Local speech recognition using MLX Whisper Medium.
+- Voice activity detection.
+- Automatic speech segmentation.
+- Audio preprocessing and transcription confidence filtering.
+- macOS text-to-speech.
+- Continuous voice conversation sessions.
+- Voice interruption and cancellation controls.
+
+### Desktop Automation
+
+NEXA can select and execute seven registered tools:
+
+| Tool | Function |
+|---|---|
+| Calculator | Arithmetic and percentage calculations |
+| Date and time | Timezone-aware date and time retrieval |
+| Currency converter | Currency conversion |
+| File search | Read-only project file discovery |
+| Application launcher | Permission-controlled macOS application launching |
+| Email search | Gmail conversation retrieval |
+| Email analyser | Structured email intelligence |
+
+### Intelligent Email Assistant
+
+- Natural-language Gmail search.
+- Multi-message conversation analysis.
+- Email classification and prioritisation.
+- Outstanding action-item extraction.
+- Deadline and interview event extraction.
+- Detection of suspicious instructions within email content.
+- Context-aware email drafting.
+- Thread-aware replies.
+- Conversational draft revision.
+- Explicit visual approval before sending.
+- Duplicate-send prevention.
+- Handling of uncertain sending outcomes.
+
+Email sending is managed through a dedicated approval-controlled workflow rather than exposed as an unrestricted model-callable tool.
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    USER[User] --> INPUT{Interaction Mode}
+
+    INPUT --> GUI[PySide6 Desktop Interface]
+    INPUT --> CLI[Command Line]
+    INPUT --> VOICE[Voice Controller]
+
+    VOICE --> STT[MLX Whisper]
+    STT --> AGENT[Agent Orchestration]
+    GUI --> AGENT
+    CLI --> AGENT
+
+    AGENT <--> MEMORY[Session Memory]
+    AGENT <--> LLM[Ollama / Qwen3 4B]
+
+    AGENT --> ROUTER{Execution Path}
+
+    ROUTER --> TOOLS[Tool Registry]
+    ROUTER --> EMAIL[Contextual Email Workflow]
+
+    TOOLS --> CALC[Calculator]
+    TOOLS --> TIME[Date and Time]
+    TOOLS --> FX[Currency Converter]
+    TOOLS --> FILE[File Search]
+    TOOLS --> PERMISSION[Application Approval]
+    PERMISSION --> APPS[macOS Applications]
+    TOOLS --> GMAIL[Gmail Search and Analysis]
+
+    EMAIL --> DRAFT[Draft and Revision]
+    DRAFT --> REVIEW[Visual Review]
+    REVIEW --> DECISION{User Approval}
+    DECISION -->|Approved| SEND[Gmail Send API]
+    DECISION -->|Cancelled| CANCEL[No Email Sent]
+
+    AGENT --> OUTPUT[Assistant Response]
+    OUTPUT --> GUI
+    OUTPUT --> CLI
+    OUTPUT --> TTS[macOS Text-to-Speech]
+```
+
+For a detailed technical breakdown, see the [System Architecture](docs/ARCHITECTURE.md).
 
 ## Technology Stack
 
 | Component | Technology |
 |---|---|
 | Programming language | Python 3.12 |
-| Local language model | Qwen3 4B |
-| Model runtime | Ollama |
-| Tool calling | Ollama Python SDK |
-| Development environment | PyCharm |
-| Operating system | macOS |
+| Large language model | Qwen3 4B |
+| Inference runtime | Ollama |
+| Agent orchestration | Python and Ollama SDK |
+| Desktop interface | PySide6 |
+| Speech recognition | MLX Whisper Medium |
+| Audio processing | NumPy and SoundDevice |
+| Speech synthesis | macOS speech engine |
+| Structured data validation | Pydantic |
+| Email integration | Gmail API |
+| Authentication | Google OAuth 2.0 |
+| Automated testing | Python unittest |
 | Version control | Git and GitHub |
-
-## Project Structure
-
-```text
-nexa-ai-assistant/
-├── src/
-│   ├── main.py
-│   ├── llm.py
-│   └── tools/
-│       ├── __init__.py
-│       ├── calculator.py
-│       ├── date_time.py
-│       ├── file_search.py
-│       ├── app_launcher.py
-│       └── registry.py
-├── tests/
-│   ├── test_calculator.py
-│   └── test_llm.py
-├── README.md
-└── .gitignore
-```
 
 ## Getting Started
 
 ### Prerequisites
 
-- Python 3.12
-- macOS
-- Ollama installed and running
-- Qwen3 4B model downloaded
+- Apple Silicon Mac.
+- Python 3.12.
+- Ollama installed and running.
+- Microphone access for voice interaction.
+- Internet access for initial model downloads and external services.
 
 ### Installation
 
@@ -72,14 +182,14 @@ cd nexa-ai-assistant
 Create and activate a virtual environment:
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 ```
 
-Install the Ollama Python package:
+Install dependencies:
 
 ```bash
-python -m pip install ollama
+python -m pip install -r requirements.txt
 ```
 
 Download the language model:
@@ -88,110 +198,259 @@ Download the language model:
 ollama pull qwen3:4b
 ```
 
-Ensure Ollama is running, then launch NEXA:
+### Launch the Desktop Application
+
+```bash
+python -m src.desktop.app
+```
+
+### Launch the Command-Line Interface
 
 ```bash
 python -m src.main
 ```
 
-## Example Commands
+The desktop application is recommended for voice interaction and approval-controlled actions.
 
-```text
-You: Hello NEXA!
+The CLI supports general conversations and tools that do not require an interactive approval dialog.
 
-You: Explain how neural networks work.
+## Optional Gmail Integration
 
-You: Calculate 125 multiplied by 48.
+NEXA uses Google OAuth 2.0 with the following permissions:
 
-You: What is the current time on my Mac?
+- Gmail read-only access.
+- Gmail send access.
 
-You: What time is it in Melbourne?
+To configure Gmail:
 
-You: Find calculator.py in my project.
+1. Create a Google Cloud project.
+2. Enable the Gmail API.
+3. Configure the OAuth consent screen.
+4. Create desktop application OAuth credentials.
+5. Add the intended account as an authorised test user.
+6. Store the downloaded credentials at:
 
-You: Open Calculator on my Mac.
+   `~/.config/nexa/credentials.json`
+
+7. Run the authentication module:
+
+```bash
+python -m src.email.gmail_auth
 ```
 
-### CLI Commands
+OAuth tokens are stored locally at:
 
-- `help` — Display available commands.
-- `clear` — Reset conversation memory.
-- `exit` — Close NEXA.
+`~/.config/nexa/token.json`
 
-## Architecture
+The configuration directory and token file use restricted filesystem permissions.
 
-NEXA follows a modular architecture:
+The V1 implementation validates the authenticated mailbox against a dedicated demonstration account configured in `src/email/gmail_auth.py`.
 
-```text
-User
-  |
-  v
-Command-Line Interface
-  |
-  v
-Conversation Manager
-  |
-  v
-Ollama / Qwen3 4B
-  |
-  v
-Tool Registry
-  |
-  +-- Calculator
-  +-- Date and Time
-  +-- File Search
-  +-- Application Launcher
-  |
-  v
-Tool Results
-  |
-  v
-Language Model
-  |
-  v
-User Response
+Using a different mailbox requires changing the expected account configuration.
+
+Never commit OAuth credentials, access tokens or private email data.
+
+For detailed installation, OAuth configuration and troubleshooting, see the [Installation and Configuration Guide](docs/SETUP.md).
+
+## Example Interactions
+
+### General Assistance
+
+- Explain neural networks in simple terms.
+- Calculate 125 multiplied by 48.
+- What time is it in Melbourne?
+- Convert 100 AUD to AED.
+- Find calculator.py in my project.
+- Open Calculator.
+
+### Email Intelligence
+
+- Check my internship interview emails.
+- Analyse the selected email conversation.
+- What actions do I still need to complete?
+- Draft a reply thanking the recruiter.
+- Make the draft shorter and more professional.
+- Read the draft.
+- Send the email.
+
+Sending requires explicit visual approval.
+
+## Security and Privacy
+
+NEXA incorporates several application-level safeguards:
+
+- Explicit tool registration.
+- Allowlisted desktop application launching.
+- User approval before application execution.
+- Separate approval-controlled email sending.
+- Visual review of email recipient, subject and body.
+- Protection of reply metadata.
+- Duplicate-send prevention.
+- Untrusted email-content handling.
+- Prompt-injection detection within email analysis.
+- Restricted OAuth token file permissions.
+- Sanitised email-tool error messages.
+- Bounded tool-execution rounds.
+- Temporary conversational memory.
+
+These safeguards reduce operational risk but do not constitute a formal security guarantee.
+
+Core language model inference and speech recognition run locally. Gmail and currency conversion require external network services.
+
+For the detailed threat model, security controls and privacy limitations, see the [Security and Privacy Documentation](docs/SECURITY.md).
+
+## Automated Testing
+
+Run the regression suite:
+
+```bash
+python -m unittest discover -s tests -p "test_*.py"
 ```
 
-The language model determines when to request a tool. The registry validates the requested tool name, executes approved functions, and returns results to the model.
+Latest verified result:
 
-## Safety and Limitations
+**142 out of 142 automated regression tests passed.**
 
-- The application launcher uses an explicit allowlist.
-- File search is limited to the project directory and is read-only.
-- Tool execution is restricted to registered Python functions.
-- A maximum tool-round limit prevents unbounded tool-calling loops.
-- Conversation memory is temporary and resets when NEXA closes.
-- Model responses and tool selection may occasionally be inaccurate.
-- The application launcher currently executes approved requests without an additional confirmation prompt.
-- The desktop interface and voice capabilities are not yet implemented.
+Coverage includes:
 
-## Development Roadmap
+- Calculator functionality.
+- Tool execution.
+- Email analysis.
+- Email command routing.
+- Conversation-state management.
+- Draft generation and revision.
+- Reply construction.
+- Approval enforcement.
+- Duplicate-send prevention.
+- Email security handling.
+- Voice approval cancellation.
 
-| Phase | Focus | Status |
-|---|---|---|
-| Phase 1 | Project setup and local LLM integration | Complete |
-| Phase 2 | Personality and short-term memory | Complete |
-| Phase 3 | Agentic tools and desktop automation | Implemented; final checks pending |
-| Phase 4 | Floating desktop assistant and expandable dashboard | Planned |
-| Phase 5 | Voice interaction | Planned |
-| Phase 6 | Persistent memory and advanced automation | Planned |
+## AI Evaluation and Performance
 
-## Future Improvements
+NEXA includes a reproducible evaluation pipeline for local email intelligence.
 
-- Floating desktop assistant using PySide6.
-- Expandable dashboard for assistant interactions.
-- Speech recognition and text-to-speech.
-- Persistent memory across sessions.
-- Confirmation controls for sensitive actions.
-- Improved tool execution reliability.
-- Expanded macOS integrations.
-- Automated integration testing.
+Run the benchmark:
+
+```bash
+python -m evaluations.run_evaluation
+```
+
+The evaluation uses synthetic email conversations and does not retrieve or send live Gmail messages.
+
+### Evaluation Results
+
+| Metric | Result |
+|---|---:|
+| Evaluation runs | 12 |
+| Distinct synthetic conversations | 11 |
+| Fully passed evaluation runs | 9/12 |
+| Individual checks passed | 99/102 |
+| Check pass rate | 97.06% |
+| Email category classification | 12/12 |
+| Security warning classification | 12/12 |
+| Security evaluation cases | 5/5 |
+| Event datetime extraction | 7/7 |
+| Deadline extraction | 6/7 |
+| Mean analysis latency | 7.291 seconds |
+| Median analysis latency | 5.026 seconds |
+| P95 analysis latency | 20.728 seconds |
+
+### Benchmark Environment
+
+| Component | Specification |
+|---|---|
+| Hardware | Apple MacBook Air M4 |
+| Memory | 16 GB |
+| Operating system | macOS 15.8.5 |
+| Python | 3.12.10 |
+| Ollama | 0.40.25 |
+| Model | Qwen3 4B |
+| Temperature | 0 |
+| Context window | 16,384 tokens |
+| Execution | Local sequential inference |
+
+### Evaluation Interpretation
+
+The 97.06% result represents the proportion of labelled evaluation checks passed on a small synthetic dataset. It is not a general-purpose model accuracy estimate.
+
+Nine of the twelve evaluation runs passed every applicable check.
+
+The main observed weakness was outstanding-action and deadline reconciliation across multi-message conversations.
+
+Latency measures email analysis rather than complete voice-to-response interaction.
+
+With twelve observations, the nearest-rank P95 equals the maximum recorded latency.
+
+Full evaluation resources:
+
+- [Evaluation report](evaluations/results/phase11_report.md)
+- [Machine-readable results](evaluations/results/phase11_results.json)
+- [Evaluation runner](evaluations/run_evaluation.py)
+
+## Project Structure
+
+```text
+nexa-ai-assistant/
+├── src/
+│   ├── main.py
+│   ├── llm.py
+│   ├── desktop/
+│   ├── voice/
+│   ├── tools/
+│   └── email/
+├── tests/
+├── evaluations/
+│   ├── run_evaluation.py
+│   └── results/
+├── requirements.txt
+├── .gitignore
+└── README.md
+```
+
+| Directory | Responsibility |
+|---|---|
+| src/desktop | Desktop interface and email approval preview |
+| src/voice | Audio capture, transcription and voice interaction |
+| src/tools | Registered tools and permission enforcement |
+| src/email | Gmail integration, analysis and contextual workflows |
+| tests | Automated software regression tests |
+| evaluations | Reproducible AI evaluation and benchmarking |
+
+## Known Limitations
+
+- Speech recognition can misinterpret short commands.
+- Some conversational email operations use rule-based intent routing.
+- Complex multi-message action reconciliation remains imperfect.
+- General conversation memory is not persistent across sessions.
+- Gmail configuration currently targets a dedicated demonstration mailbox.
+- The evaluation dataset is small and synthetic.
+- End-to-end voice latency and transcription accuracy have not been benchmarked.
+- The application is currently macOS-focused.
+- Always-on wake-word activation is not a stable V1 feature.
+
+## Future Development
+
+- Reliable wake-word activation.
+- Persistent conversational memory.
+- Improved multi-message reasoning.
+- Larger and more diverse evaluation datasets.
+- Semantic action-item evaluation.
+- End-to-end voice performance benchmarking.
+- Expanded desktop integrations.
+- Improved Gmail configuration for additional users.
 
 ## Project Purpose
 
-NEXA is a hands-on exploration of agentic AI, local large language models, function calling, and practical AI application development.
+NEXA was developed as an independent AI engineering portfolio project to explore:
 
-The objective is to build an assistant that goes beyond answering questions and can safely interact with tools and desktop applications.
+- Agentic AI systems.
+- Local LLM deployment.
+- Tool orchestration.
+- Natural-language interfaces.
+- Human-in-the-loop automation.
+- Structured information extraction.
+- AI security and reliability.
+- Reproducible model evaluation.
 
 ## Author
 
@@ -199,8 +458,11 @@ The objective is to build an assistant that goes beyond answering questions and 
 
 Master of Artificial Intelligence — RMIT University
 
-[GitHub](https://github.com/rewa-d) | [LinkedIn](https://www.linkedin.com/in/rewa-dambal/)
+AWS Certified AI Practitioner
+
+[GitHub](https://github.com/rewa-d) |
+[LinkedIn](https://www.linkedin.com/in/rewa-dambal/)
 
 ---
 
-*Currently under active development.*
+NEXA — Neural Executive Assistant | Version 1.0 Portfolio Prototype

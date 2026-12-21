@@ -30,3 +30,15 @@ tokens/
 # Private email data
 email_cache/
 email_exports/
+# Local demo recordings and rendering artifacts
+/:memory:.ses
+/render_work/
+/NEXA_Live_Voice_Demo_Redacted.mp4
+
+# macOS metadata and Python cache
+.DS_Store
+__pycache__/
+*.pyc
+
+# Local portfolio video production scripts
+/scripts/demo/

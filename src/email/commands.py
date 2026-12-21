@@ -99,6 +99,7 @@ def handle_email_command(
     draft_request = re.match(
         r"^(?:draft|write|prepare|compose)\s+"
         r"(?:me\s+)?(?:a\s+|an\s+|the\s+)?"
+        r"(?:(?:professional|formal|informal|polite|friendly|short|brief|concise|detailed|appropriate|courteous|clear)\s+)*"
         r"(?:reply|response|follow[- ]?up|email)\b",
         command
     )
