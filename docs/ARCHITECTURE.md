@@ -1,5 +1,8 @@
 # NEXA — System Architecture
 
+![NEXA High-Level Architecture](assets/nexa-architecture.png)
+
+
 ## 1. Overview
 
 NEXA is a modular, local-first agentic AI desktop assistant

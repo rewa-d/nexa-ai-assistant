@@ -1,7 +1,7 @@
 # NEXA — Neural Executive Assistant
 
 ![Python](https://img.shields.io/badge/Python-3.12-blue)
-![Platform](https://img.shields.io/badge/Platform-macOS-lightgrey)
+![Platform](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon-lightgrey)
 ![LLM](https://img.shields.io/badge/LLM-Qwen3%204B-purple)
 ![Tests](https://img.shields.io/badge/Tests-142%20Passed-brightgreen)
 ![Version](https://img.shields.io/badge/Version-1.0-orange)
@@ -35,6 +35,8 @@ Explore the [complete portfolio demonstration](docs/DEMO.md) for screenshots of 
 ![Email approval dialog](docs/assets/09-email-approval.png)
 
 The email demonstration uses a synthetic interview scenario. Email addresses have been redacted for privacy.
+
+**Platform compatibility:** NEXA v1.0 supports macOS on Apple Silicon. Windows, Linux and Intel-based Macs are not currently supported.
 
 ## Key Features
 
@@ -98,6 +100,8 @@ NEXA can select and execute seven registered tools:
 Email sending is managed through a dedicated approval-controlled workflow rather than exposed as an unrestricted model-callable tool.
 
 ## System Architecture
+
+![NEXA High-Level Architecture](docs/assets/nexa-architecture.png)
 
 ```mermaid
 flowchart TD
@@ -425,10 +429,13 @@ nexa-ai-assistant/
 - Gmail configuration currently targets a dedicated demonstration mailbox.
 - The evaluation dataset is small and synthetic.
 - End-to-end voice latency and transcription accuracy have not been benchmarked.
-- The application is currently macOS-focused.
+- NEXA v1.0 supports macOS on Apple Silicon only. Windows, Linux and Intel-based Macs are not currently supported.
 - Always-on wake-word activation is not a stable V1 feature.
 
 ## Future Development
+
+- Cross-platform compatibility for Windows and Linux.
+- Optional cloud-based inference through OpenAI and Anthropic Claude APIs.
 
 - Reliable wake-word activation.
 - Persistent conversational memory.
